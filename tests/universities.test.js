@@ -28,11 +28,22 @@ test('only administrators can delete universities, with valid IDs, missing-row d
  assert.equal((await handle(request(8))).status,404);
  const blocked=await handle(request(3));assert.equal(blocked.status,409);assert.ok(remaining.has(3));
 });
-test('university deletion never cascades through colleges, account selections, visitor sessions, ambassadors or proposal history',async()=>{
+test('university availability switches in both directions and deletion never cascades through colleges, account selections, visitor sessions, ambassadors or proposal history',async()=>{
  const db=new PGlite();try{
   await db.exec('create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key,email text);');
   const dir=new URL('../supabase/migrations/',import.meta.url);
   for(const file of (await readdir(dir)).filter((name)=>name.endsWith('.sql')).sort())await db.exec(await readFile(new URL(file,dir),'utf8'));
+  const enabledNames = async () => (await db.query('select name from miyar_universities where enabled')).rows.map(row => row.name);
+  assert.deepEqual(await enabledNames(), ['جامعة نجران']);
+  await db.query('select miyar_set_university_availability(true)');
+  assert.equal((await db.query('select count(*)::int as n from miyar_universities where not enabled')).rows[0].n, 0);
+  await db.query('select miyar_set_university_availability(false)');
+  assert.deepEqual(await enabledNames(), ['جامعة نجران']);
+  for (const role of ['anon', 'authenticated']) {
+   await db.exec('set role ' + role);
+   await assert.rejects(db.query('select miyar_set_university_availability(true)'), /permission denied/);
+   await db.exec('reset role');
+  }
   const university=async(name)=>(await db.query('insert into miyar_universities(name) values($1) returning id',[name])).rows[0].id;
   const remove=(id)=>db.query('delete from miyar_universities where id=$1 returning id',[id]);
   const empty=await university('جامعة قابلة للحذف');assert.equal((await remove(empty)).rows.length,1);

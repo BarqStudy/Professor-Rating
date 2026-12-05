@@ -363,9 +363,13 @@ function renderPage() {
     page='home';
     history.replaceState({...history.state,...(history.state?.miyar?{miyar:{...history.state.miyar,page:'home'}}:{})},'',location.pathname+location.search);
   }
+  if (page === 'universities' && onlyNajran()) {
+    history.replaceState({...history.state, miyar:{...history.state?.miyar, page:'home'}}, '', location.pathname + location.search);
+    page = 'home';
+  }
   // Restore saved academic choices directly; only incomplete profiles and an
   // explicit university change open the university directory.
-  if(!signedOut&&configured&&(page==='universities'||needsUniversity())){renderUniversityLanding();return;}
+  if (!signedOut && configured && (page === 'universities' || needsUniversity())) { renderUniversityLanding(); return; }
   if (signedOut) {
     renderSignedOut();
     return;
@@ -393,7 +397,7 @@ function renderPage() {
         timetable: "جدولي الدراسي",
         advisor: "دكاترة المادة",
       })[page]
-    }</b></div>${configured?`<button type="button" class="secondary header-change-university" id="header-change-university" title="${escapeHtml(selectedUniversity()?.name||'اختر جامعتك')}">${ic("cap")}<span>تغيير الجامعة</span></button>`:''}<div class="header-actions">${roleBadge(cloudMe,cloudCatalogue)?`<span class="header-member-role"><b>${escapeHtml(displayName().trim().split(/\s+/)[0])}</b>${roleBadge(cloudMe,cloudCatalogue)}</span>`:''}${
+    }</b></div>${configured&&!onlyNajran()?`<button type="button" class="secondary header-change-university" id="header-change-university" title="${escapeHtml(selectedUniversity()?.name||'اختر جامعتك')}">${ic("cap")}<span>تغيير الجامعة</span></button>`:''}<div class="header-actions">${roleBadge(cloudMe,cloudCatalogue)?`<span class="header-member-role"><b>${escapeHtml(displayName().trim().split(/\s+/)[0])}</b>${roleBadge(cloudMe,cloudCatalogue)}</span>`:''}${
       !googleSession
         ? `<button class="google-account-button" id="google-account"><span class="google-g" aria-hidden="true">G</span><span>دخول Google</span></button>`
         : ""
@@ -486,18 +490,37 @@ function home() {
     ic("arrow")
   }</button></section>`;
 }
-function needsUniversity(){return Boolean(configured&&!(cloudMe?.isAdmin&&page==='admin')&&cloudStatus==='ready'&&(!currentUniversityId()||selectedUniversity()?.enabled!==true));}
+function onlyNajran() {
+  const enabled = cloudCatalogue?.universities?.filter(university => university.enabled === true);
+  return enabled?.length === 1 && enabled[0].name === 'جامعة نجران' ? enabled[0] : null;
+}
+async function selectNajranAutomatically() {
+  const najran = onlyNajran();
+  if (!najran || currentUniversityId() === najran.id) return;
+  const generation = authGeneration;
+  if (googleSession) {
+    if (cloudMe?.status !== 'active') return;
+    await api('university', {universityId:najran.id});
+    if (generation === authGeneration) cloudMe = {...cloudMe, university_id:najran.id, major_id:null};
+  } else {
+    if (guestProfile?.status !== 'active') return;
+    const profile = await api('guest.university', {universityId:najran.id});
+    if (generation === authGeneration) guestProfile = profile;
+  }
+  scopeCatalogue();
+}
+function needsUniversity(){return Boolean(configured&&!onlyNajran()&&!(cloudMe?.isAdmin&&page==='admin')&&cloudStatus==='ready'&&(!currentUniversityId()||selectedUniversity()?.enabled!==true));}
 function currentUniversityId() { return googleSession ? cloudMe?.university_id : guestProfile?.university_id; }
 function selectedStudentMajor(){return studentMajors().find(m=>m.id===(googleSession?cloudMe?.major_id:guestProfile?.major_id));}
 function studentAcademicScope(){const major=selectedStudentMajor();return {university:selectedUniversity()?.name,college:cloudCatalogue?.colleges.find(c=>c.id===major?.college_id)?.name,major:major?.name};}
 function needsStudentMajor(){return configured&&!cloudBooting&&!signedOut&&cloudStatus==='ready'&&!needsUniversity()&&!cloudMe?.isAdmin&&!selectedStudentMajor()&&(googleSession?cloudMe?.status:guestProfile?.status)==='active';}
 function openStudentMajor(){
  const owner=googleSession?.user.id||guestProfile?.id,university=currentUniversityId(),list=studentMajors(),required=needsStudentMajor();
- modal('اختر تخصصك',`<form id="student-major-form" ${required?'class="mandatory-major"':''}><p class="muted">حدد تخصصك في ${escapeHtml(selectedUniversity()?.name)} لتظهر مواد خطتك مباشرة عند التقييم.</p>${list.length?`<label>الكلية<select name="college" required><option value="">اختر كليتك</option>${cloudCatalogue.colleges.filter(c=>list.some(m=>m.college_id===c.id)).map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}</select></label><label>التخصص<select name="major" required disabled><option value="">اختر الكلية أولًا</option></select></label><p class="form-error" role="alert"></p><button type="submit" class="primary">حفظ ومتابعة ${ic('arrow')}</button>`:'<p>تخصصات جامعتك لم تُضف بعد. اطلب إضافة كليتك وتخصصك لنجهّز خطتك.</p><button type="button" class="primary" id="major-request-institution">طلب إضافة الكلية والتخصص</button>'}<button type="button" class="text-button" id="major-change-university">تغيير الجامعة</button></form>`);
+ modal('اختر تخصصك',`<form id="student-major-form" ${required?'class="mandatory-major"':''}><p class="muted">حدد تخصصك في ${escapeHtml(selectedUniversity()?.name)} لتظهر مواد خطتك مباشرة عند التقييم.</p>${list.length?`<label>الكلية<select name="college" required><option value="">اختر كليتك</option>${cloudCatalogue.colleges.filter(c=>list.some(m=>m.college_id===c.id)).map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}</select></label><label>التخصص<select name="major" required disabled><option value="">اختر الكلية أولًا</option></select></label><p class="form-error" role="alert"></p><button type="submit" class="primary">حفظ ومتابعة ${ic('arrow')}</button>`:'<p>تخصصات جامعتك لم تُضف بعد. اطلب إضافة كليتك وتخصصك لنجهّز خطتك.</p><button type="button" class="primary" id="major-request-institution">طلب إضافة الكلية والتخصص</button>'}${onlyNajran()?'':'<button type="button" class="text-button" id="major-change-university">تغيير الجامعة</button>'}</form>`);
  const form=document.querySelector('#student-major-form');
  document.querySelector('.modal-backdrop').onclick=()=>{};
  if(required)document.querySelector('.close-modal')?.remove();
- form.querySelector('#major-change-university').onclick=()=>{document.body.classList.remove('modal-open');changeUniversityPage();};
+ form.querySelector('#major-change-university')?.addEventListener('click',()=>{document.body.classList.remove('modal-open');changeUniversityPage();});
  form.querySelector('#major-request-institution')?.addEventListener('click',()=>institutionRequestForm());
  if(!list.length)return;
  const college=form.elements.college,major=form.elements.major;
@@ -517,18 +540,18 @@ function openStudentMajor(){
  (college.value?major:college).focus();
 }
 function selectedUniversity() {
-  return cloudCatalogue?.universities?.find((university) => university.id === currentUniversityId());
+  return onlyNajran() || cloudCatalogue?.universities?.find((university) => university.id === currentUniversityId());
 }
 function studentMajors() {
   const data = cloudCatalogue;
   if (!data) return [];
-  const collegeIds = new Set(data.colleges.filter((college) => !currentUniversityId() || college.university_id === currentUniversityId()).map((college) => college.id));
+  const collegeIds = new Set(data.colleges.filter((college) => !selectedUniversity() || college.university_id === selectedUniversity().id).map((college) => college.id));
   return data.majors.filter((major) => collegeIds.has(major.college_id));
 }
 function scopeCatalogue() {
   if (!cloudCatalogue) return;
   const data = cloudCatalogue;
-  const visibleColleges = data.colleges.filter((college) => !currentUniversityId() || college.university_id === currentUniversityId());
+  const visibleColleges = data.colleges.filter((college) => !selectedUniversity() || college.university_id === selectedUniversity().id);
   const collegeIds = new Set(visibleColleges.map((college) => college.id));
   const majorIds = new Set(data.majors.filter((major) => collegeIds.has(major.college_id)).map((major) => major.id));
   colleges = [...new Set(visibleColleges.map((college) => college.name))];
@@ -551,6 +574,7 @@ function renderUniversityLanding(){
   document.querySelector('#entry-theme').onclick=event=>toggleAppearance(event.currentTarget);
 }
 function changeUniversityPage(){
+  if (onlyNajran()) return;
   document.body.classList.remove('modal-open');
   setPage('universities');render();window.scrollTo({top:0});
 }
@@ -856,9 +880,9 @@ async function openReviewForm(id, pledged = false, studySelection = null, review
   if(configured){
     if(googleSession){if(!requireCloudAccount(()=>reviewForm(id,false,studySelection)))return;}
     else {
-      try{if(!pledged || !guestProfile){const profile=await ensureGuestSession();if(!stillCurrent())return;guestProfile=profile;}scopeCatalogue();}
+      try{if(!pledged || !guestProfile){const profile=await ensureGuestSession();if(!stillCurrent())return;guestProfile=profile;}await selectNajranAutomatically();if(!stillCurrent())return;scopeCatalogue();}
       catch(error){if(!stillCurrent())return;modal("تعذّر بدء التقييم",`<p role="alert">${escapeHtml(error.message)}</p><button class="primary" id="retry-guest-review">إعادة المحاولة</button>`);document.querySelector('#retry-guest-review').onclick=()=>reviewForm(id,false,studySelection);return;}
-      if(!guestProfile.university_id){openUniversityChoice(true,()=>reviewForm(id,false,studySelection));return;}
+      if(!guestProfile.university_id && !onlyNajran()){openUniversityChoice(true,()=>reviewForm(id,false,studySelection));return;}
       if(guestProfile.status!=='active'){toast('جلسة الزائر مقيّدة عن إضافة التقييمات.');return;}
     }
   }
@@ -1464,7 +1488,7 @@ function openSettings() {
      <section id="settings-profile" class="settings-section" aria-labelledby="settings-profile-title">
       <h3 id="settings-profile-title" tabindex="-1">الملف الدراسي</h3>
       ${configured && (cloudMe || guestProfile) && cloudCatalogue?.universities?.length
-       ? `<div class="settings-university"><div><small>الجامعة</small><strong>${escapeHtml(selectedUniversity()?.name || 'لم تحدد جامعتك')}</strong></div><button type="button" class="secondary" id="change-university">${ic('cap')} تغيير الجامعة</button></div>`
+       ? `<div class="settings-university"><div><small>الجامعة</small><strong>${escapeHtml(selectedUniversity()?.name || 'لم تحدد جامعتك')}</strong></div>${onlyNajran()?'':`<button type="button" class="secondary" id="change-university">${ic('cap')} تغيير الجامعة</button>`}</div>`
        : ''}
       <label>اسم الطالب<input name="name" required maxlength="60" autocomplete="name" placeholder="كيف تحب أن نناديك؟" value="${
       escapeHtml(profile.name)
@@ -1705,7 +1729,8 @@ function renderSignedOut() {
     signedOut = false;
     setPage("home");
     storage.setItem("miyar-session", "guest");
-    render();
+    if (configured && onlyNajran()) void loadCloud();
+    else render();
   };
 }
 function majorBelongs(name, college) {
@@ -1801,6 +1826,10 @@ async function loadCloud() {
     do {
       if (loadedGeneration !== authGeneration) await restoreAccount();
       if (!googleSession) await guestSession;
+      if (!catalogueError) {
+        try { await selectNajranAutomatically(); }
+        catch (error) { catalogueError = error; }
+      }
     } while (loadedGeneration !== authGeneration);
     scopeCatalogue();
     if (cloudMe && studentProfile) studentProfile.major = cloudCatalogue?.majors.find(major => major.id === cloudMe.major_id)?.name || '';
@@ -1973,7 +2002,7 @@ function cloudAdmin() {
   const queue = cloudQueue;
   const allDoctors = records.doctors || [];
   initAdminFilters();
-  return `<div class="page-title admin-page-title"><div class="eyebrow">إدارة مِعيار</div><h1>لوحة التحكم</h1><p>طلباتك وأدوات الإدارة مرتبة في أقسام واضحة. اختر القسم أو ابحث عن الإجراء الذي تحتاجه.</p><button class="secondary" id="refresh-cloud-admin">تحديث قائمة الطلبات</button></div><div class="admin-grid" id="admin-panel-source">${publishedReviews.panel()}${studyEditor.panel()}${studyImport.panel()}${fileManager.panel()}<section class="panel academic-management" id="admin-universities"><h2>إدارة الجامعات</h2><p class="muted">جهّز كليات الجامعة وتخصصاتها، ثم فعّل الجامعة لإتاحتها للطلاب. اعتماد طلب الإضافة لا يفعّلها تلقائيًا.</p><p class="admin-context-hint">نحتفظ بآخر جامعة وكلية اخترتها لتكمل الإضافة دون إعادة الاختيار.</p><form id="cloud-add-university"><label>إضافة جامعة<input name="name" required minlength="2" maxlength="100" placeholder="اسم الجامعة"></label><button class="primary">إضافة جامعة</button></form><div class="admin-record-list" role="region" tabindex="0" aria-label="الجامعات المضافة">${(records.universities || []).map((university) => `<div class="admin-row"><span>${escapeHtml(university.name)}<small>${records.colleges.filter((college) => college.university_id === university.id).length.toLocaleString('en-US')} كلية مضافة</small></span><div class="university-admin-actions"><button type="button" class="secondary" data-university-enable="${university.id}" data-enabled="${university.enabled===true}">${university.enabled===true?'إيقاف الإتاحة':'تفعيل الجامعة'}</button><button type="button" class="danger" data-cloud-operation="university.delete" data-id="${university.id}" aria-label="حذف ${escapeHtml(university.name)}">حذف الجامعة</button></div></div>`).join('') || '<p class="muted">لا توجد جامعات مضافة.</p>'}</div></section><section class="panel academic-management" id="admin-colleges"><h2>إدارة الكليات</h2><form id="cloud-add-college"><label>إضافة كلية<select name="universityId" required><option value="">اختر الجامعة</option>${(records.universities || []).map((u) => `<option value="${u.id}">${escapeHtml(u.name)}</option>`).join("")}</select><input name="name" required minlength="2" maxlength="100" placeholder="اسم الكلية"></label><button class="primary">إضافة الكلية</button></form><div class="admin-record-list" aria-label="الكليات المضافة">${
+  return `<div class="page-title admin-page-title"><div class="eyebrow">إدارة مِعيار</div><h1>لوحة التحكم</h1><p>طلباتك وأدوات الإدارة مرتبة في أقسام واضحة. اختر القسم أو ابحث عن الإجراء الذي تحتاجه.</p><button class="secondary" id="refresh-cloud-admin">تحديث قائمة الطلبات</button></div><div class="admin-grid" id="admin-panel-source">${publishedReviews.panel()}${studyEditor.panel()}${studyImport.panel()}${fileManager.panel()}<section class="panel academic-management" id="admin-universities"><h2>إدارة الجامعات</h2>${universityAvailabilityControls(records.universities || [])}<p class="muted">جهّز كليات الجامعة وتخصصاتها، ثم فعّل الجامعة لإتاحتها للطلاب. اعتماد طلب الإضافة لا يفعّلها تلقائيًا.</p><p class="admin-context-hint">نحتفظ بآخر جامعة وكلية اخترتها لتكمل الإضافة دون إعادة الاختيار.</p><form id="cloud-add-university"><label>إضافة جامعة<input name="name" required minlength="2" maxlength="100" placeholder="اسم الجامعة"></label><button class="primary">إضافة جامعة</button></form><div class="admin-record-list" role="region" tabindex="0" aria-label="الجامعات المضافة">${(records.universities || []).map((university) => `<div class="admin-row"><span>${escapeHtml(university.name)}<small>${records.colleges.filter((college) => college.university_id === university.id).length.toLocaleString('en-US')} كلية مضافة</small></span><div class="university-admin-actions"><button type="button" class="secondary" data-university-enable="${university.id}" data-enabled="${university.enabled===true}">${university.enabled===true?'إيقاف الإتاحة':'تفعيل الجامعة'}</button><button type="button" class="danger" data-cloud-operation="university.delete" data-id="${university.id}" aria-label="حذف ${escapeHtml(university.name)}">حذف الجامعة</button></div></div>`).join('') || '<p class="muted">لا توجد جامعات مضافة.</p>'}</div></section><section class="panel academic-management" id="admin-colleges"><h2>إدارة الكليات</h2><form id="cloud-add-college"><label>إضافة كلية<select name="universityId" required><option value="">اختر الجامعة</option>${(records.universities || []).map((u) => `<option value="${u.id}">${escapeHtml(u.name)}</option>`).join("")}</select><input name="name" required minlength="2" maxlength="100" placeholder="اسم الكلية"></label><button class="primary">إضافة الكلية</button></form><div class="admin-record-list" aria-label="الكليات المضافة">${
     records.colleges.map((c) =>
       `<div class="admin-row"><span>${
         escapeHtml(c.name)
@@ -2037,6 +2066,7 @@ async function cloudAdminAction(operation, data) {
     }
     if(operation==='major.delete')await connectCloudAccount(false);
     await Promise.all([refreshCloudCatalogue(), loadCloudQueue(false)]);
+    if (operation === 'university.availability' || operation === 'university.enable') await selectNajranAutomatically();
     requestsOwner="";
     document.body.classList.remove("modal-open");
     render();
@@ -2440,7 +2470,24 @@ function ambassadorAdminPanel(queue) {
  const parentLabel=(kind,id)=>kind.startsWith('doctor.')?records.majors.find((item)=>item.id===id)?.name||'تخصص غير متاح':kind.startsWith('major.')?records.colleges.find((item)=>item.id===id)?.name||'كلية غير متاحة':'';
  return `${staffAdminPanel(queue,records)}<section class="panel catalogue-moderation" id="admin-proposals"><h2>تصحيحات البيانات ومقترحات السفراء</h2><p class="muted">الموافقة تطبّق التغيير على الدليل. لا تتأثر تقييمات الدكتور أو توثيقه بتصحيح اسمه أو تخصصه.</p><div class="catalogue-proposal-list" role="region" tabindex="0" aria-label="مقترحات تحديث الدليل">${!queue?'<p role="status">جارٍ التحميل…</p>':queue.error?`<p role="alert">${escapeHtml(queue.error)}</p>`:rows.length?rows.map((row)=>`<article class="moderation-review"><h3>${proposalNames[row.kind]||''} · ${escapeHtml(row.name)}</h3><p class="muted">${escapeHtml(row.university)} · ${row.ambassador?'مقترح من الفريق':'تصحيح من طالب'} · ${escapeHtml(row.author_name)}<small>معرّف الحساب: ${escapeHtml(row.account_id)}</small></p><div class="edit-diff">${row.kind.endsWith('.correct')?`<div><b>البيانات عند إرسال الطلب</b><p>${escapeHtml(row.original?.name||'')}</p><small>${escapeHtml(parentLabel(row.kind,row.original?.parent_id))}</small></div>`:''}<div><b>البيانات المقترحة</b><p>${escapeHtml(row.name)}</p><small>${escapeHtml(parentLabel(row.kind,row.parent_id))}</small></div></div>${row.details?`<p>توضيح صاحب الطلب: ${escapeHtml(row.details)}</p>`:''}<div class="review-tools"><button class="primary" data-cloud-operation="catalogue.approve" data-id="${row.id}">اعتماد وتطبيق التغيير</button><button class="secondary danger" data-cloud-operation="catalogue.reject" data-id="${row.id}">رفض مع السبب</button></div></article>`).join(''):'<p class="muted">لا توجد مقترحات بانتظار المراجعة.</p>'}</div></section>`;
 }
-function bindUniversityActivation(){document.querySelectorAll('[data-university-enable]').forEach(button=>button.onclick=()=>cloudAdminAction('university.enable',{id:Number(button.dataset.universityEnable),enabled:button.dataset.enabled!=='true'}));}
+function universityAvailabilityControls(universities) {
+  const najran = onlyNajran();
+  const allEnabled = universities.length > 0 && universities.every(university => university.enabled === true);
+  return `<p><strong>إتاحة المنصة</strong> · ${najran ? 'جامعة نجران فقط' : allEnabled ? 'جميع الجامعات' : 'جامعات محددة'}</p>
+    <div class="university-admin-actions">
+      <button type="button" class="secondary" data-university-availability="najran" ${najran ? 'disabled' : ''}>جامعة نجران فقط</button>
+      <button type="button" class="secondary" data-university-availability="all" ${allEnabled ? 'disabled' : ''}>تفعيل جميع الجامعات</button>
+    </div>`;
+}
+function bindUniversityActivation(){
+ document.querySelectorAll('[data-university-availability]').forEach(button => button.onclick = async () => {
+   const actions = [...button.parentElement.querySelectorAll('button:not(:disabled)')];
+   actions.forEach(action => { action.disabled = true; });
+   await cloudAdminAction('university.availability', {all:button.dataset.universityAvailability === 'all'});
+   actions.forEach(action => { action.disabled = false; });
+ });
+ document.querySelectorAll('[data-university-enable]').forEach(button => button.onclick = () => cloudAdminAction('university.enable', {id:Number(button.dataset.universityEnable), enabled:button.dataset.enabled !== 'true'}));
+}
 function bindAmbassadorAdmin(){bindStaffAdmin({me:cloudMe,catalogue:cloudCatalogue,onAction:cloudAdminAction,modal,storage});}
 async function shareDoctorCard(doctor){
  modal('بطاقة مشاركة الدكتور','<p data-card-loading>جارٍ تجهيز الصورة…</p>');
@@ -2619,6 +2666,10 @@ window.addEventListener('miyar-auth', async ({ detail }) => {
   if (cloudBooting || localSignOut) return;
   document.body.classList.remove('modal-open');
   if (owner) { renderStartup(); await connectCloudAccount(false); }
+  try { await selectNajranAutomatically(); }
+  catch (error) {
+    if (generation === authGeneration) { cloudStatus = 'error'; cloudError = error.message; }
+  }
   if (generation !== authGeneration) return;
   render();
   refreshSavedUpdates();

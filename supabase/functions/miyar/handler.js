@@ -285,6 +285,11 @@ export function createHandler({ db, env, authenticate, aiFetch = fetch, storageF
         if(user.status!=='active')throw new ApiError(403,'حساب الإدارة مقيّد.');
         const result=await mailer.admin(operation,body);if(result!==null)return respond(result);
       }
+      if (operation === 'university.availability') {
+        if (user.status !== 'active') throw new ApiError(403, 'حساب الإدارة مقيّد.');
+        if (typeof body.all !== 'boolean') throw new ApiError(400, 'اختر نطاق إتاحة الجامعات.');
+        return respond(await db('rpc/miyar_set_university_availability', {method:'POST', body:{p_all:body.all}}));
+      }
       if(operation==='university.enable'){
         if(typeof body.enabled!=='boolean')throw new ApiError(400,'اختر حالة الجامعة.');
         return respond(await db('rpc/miyar_set_university_enabled',{method:'POST',body:{p_id:integer(body.id,1,Number.MAX_SAFE_INTEGER,'الجامعة'),p_enabled:body.enabled}}));
